@@ -1,5 +1,39 @@
 # Hinweise für Claude
 
+## Überblick
+
+Domain `portainer_updates`, Karte `custom:portainer-updates-karte`.
+
+- Je App in Portainer die installierte und die neueste Version samt Release-Notes, als Update-Entität.
+- Updates aus Home Assistant mit Fortschritt, vorher ein Snapshot; geht der nicht, Rückfrage (Dienst `antworten`).
+- „Läuft alles?“: jede Minute prüfen, Gestopptes starten, auf Wunsch von selbst; Neustart-Regel umstellen.
+
+## Thema → Datei
+
+Zuerst hier nachsehen und nur die genannten Dateien öffnen. Pfade unter `custom_components/portainer_updates/`; „Karte“ =
+`frontend/portainer-updates-karte.js`. „Einstieg“ sind Klassen und Funktionen
+zum Suchen mit `grep`. Kommt eine Funktion dazu oder zieht sie um, Überblick und Tabelle mitpflegen.
+
+| Thema | Dateien | Einstieg |
+| --- | --- | --- |
+| Apps, Versionen und Updates abgleichen | `kern.py` | `PortainerUpdatesKern`, `_async_update_data`, `_github_holen` |
+| Versionen vergleichen, Apps aus Containern bilden | `logik.py` | `apps_bilden`, `version_normal`, `ist_neuer`, `installierte_version` |
+| Release-Notes zusammenfassen | `logik.py`, `kern.py` | `notizen_zusammenfassen`, `release_notizen` |
+| Begleiter-Container (z. B. Datenbanken) mitnehmen | `logik.py` | `begleiter_planen`, `begleiter_pruefen` |
+| Update ausführen | `installation.py` | `Installation`, `_snapshot`, `_rueckfrage` |
+| Portainer selbst aktualisieren | `installation.py` | `PortainerInstallation`, `_warten_auf_helfer` |
+| Zugriff auf Portainer, DSM, GitHub, Docker Hub | `api.py` | `PortainerApi`, `DsmApi`, `GitHubApi`, `DockerHubApi` |
+| Läuft alles? – prüfen und starten | `zustand.py` | `ZustandKern`, `_selbst_starten`, `async_starten` |
+| Entitäten | `update.py`, `sensor.py`, `binary_sensor.py`, `button.py`, `switch.py` | `AppUpdate`, `NichtGestartet`, `PortainerErreichbar`, `GestoppteStarten`, `AutomatischStarten` |
+| Release-Notes für die Karte (Websocket) | `__init__.py` | `_ws_notizen_neu`, `_ws_notizen_installiert` |
+| Einrichtung, App anpassen, DSM-Zugang | `config_flow.py` | `async_step_app`, `async_step_dsm` |
+| Karte: Läuft alles? | Karte | `_laeuftSetzen`, `_regelKnopf` |
+| Karte: App-Bereich, Fortschritt, Rückfrage | Karte | `_bereichAktualisieren`, `_laufAktualisieren`, `_frageAufbau` |
+
+Zugriffsschlüssel nie in Antworten, Fehlertexte oder ins Log. Änderungen an `installation.py` immer mit den Tests prüfen – der Ablauf stoppt und startet echte Stacks.
+
+Tests: `python -m pytest -q tests`.
+
 ## Versionsnummern und Releases
 
 - Jede Änderung an `custom_components/` bekommt eine neue Versionsnummer `x.y.z`: Fehlerbehebung → z, neue Funktion → y, große Umstellung → x.
