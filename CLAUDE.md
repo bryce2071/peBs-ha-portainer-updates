@@ -180,3 +180,13 @@ Tests: `python -m pytest -q tests`.
   Neue Ordner vorher anlegen, z. B. mit einem kurzen Hilfscontainer (`mkdir -p`) auf den Elternordner.
 - Docker-`exec` mit Ausgabe hing über den Portainer-Proxy; ging: `exec` mit `Detach: true`, Ausgabe in eine Datei, dann
   über `GET …/containers/{id}/archive?path=…` als tar lesen. Container-Logs ohne TTY haben je Block 8 Byte Kopf.
+
+## Veröffentlichung: Lizenz, Haftungsausschluss, keine echten Daten
+
+Das Repo ist öffentlich. Seit 6.12.2026 gilt (so für alle peBs-Repos festgelegt):
+
+- Lizenz MIT (Datei `LICENSE`). Die README endet mit dem Abschnitt „Haftungsausschluss“ (privates Hobbyprojekt,
+  kostenlos und ohne Gewähr, Nutzung auf eigene Gefahr, darunter eine englische Zeile) – beim Überarbeiten der
+  README stehen lassen.
+- Tests, Beispiele und Kommentare nur mit erfundenen Namen und Orten (z. B. „Musterstadt“): keine echten Namen,
+  Adressen, Koordinaten, Kennzeichen, Vertrags- oder Versichertennummern, Zugangsdaten oder Messwerte.
