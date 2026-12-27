@@ -131,3 +131,33 @@ Tests: `python -m pytest -q tests`.
   Karte nicht mitzählt.
 - Hier: keine Reiter – Zahl an der Überschrift „Vor dem Update prüfen“ einer App (`pruefen:<entity_id>:<latest_version>`, in `_inhalt`; die Anzahl steht in der Signatur des Inhalts, damit er neu gezeichnet wird, wenn sie sich ändert) und am Knopf „Claude fragen“ (peBs Menü-Zahlen). Hilfe: Punkt in „Wichtig zu wissen“.
 - Neue Einträge mit „Claude fragen“ bekommen die Zahl ebenso, neue Bereiche die Summe ihrer Einträge.
+
+## Befund: Immich-Datenbank auf Postgres 19 (von Hand, 27.12.2026)
+
+- Anlass: Immich v4 empfiehlt Postgres 19 (noch keine Pflicht; ab Immich v5 gelten Versionen unter 18 als veraltet).
+  Die Integration zeigte beim Begleiter `immich_postgres` `hauptversion: 14`, `neue_hauptversion: null` – diesen Umzug
+  erkennt sie nicht. Wichtig für den geplanten Datenbank-Umzug als eigenen Schritt (Wunsch des Nutzers: erst sperren).
+- Ablauf im Stack „immich“ (id 44): Image vorab gezogen, Server und Datenbank gestoppt, Kopie des gestoppten
+  Datenbank-Ordners per Hilfscontainer (`cp -a`, `docker/immich-app/postgres-vor-pg19-2026-12-27`), dann nur die
+  Image-Zeile auf `ghcr.io/immich-app/postgres:19-vectorchord1.5.0-upgrade` geändert – Mount `/var/lib/postgresql/data`
+  bleibt, kein `user:`. Das `-upgrade`-Image macht beim Start `pg_upgrade` nach `$PGDATA/19` und legt den alten Cluster
+  nach `$PGDATA/14.bak`; vchord und pgvecto.rs löscht es vorher, Immich baut `clip_index`/`face_index` beim Start neu.
+  Danach empfiehlt das Image im Log dasselbe Tag ohne `-upgrade`.
+- DS220+: `copy_file_range` geht nicht („not supported on this host/filesystem“); das Image (Build vom 18.12.2026)
+  wechselt von selbst auf `--copy`. Ältere Builds brachen auf Synology-Geräten ab (Immich-Issue 34227).
+- Vorher prüfen, ob in einer Datenbank noch die Erweiterung `vectors` (pgvecto.rs) installiert ist – dann bricht
+  `pg_upgrade` ab (Immich-Issue 34216). `vectors.so` in `shared_preload_libraries` allein stört nicht; das kommt aus
+  `/etc/postgresql/postgresql.conf` des alten Images.
+- Healthcheck des Postgres-Images: Intervall und Startzeit je 300 s – „starting“ ist die ersten 5 Minuten normal.
+
+## Portainer 2.45 und Synology: Stolpersteine beim Stack-Update (27.12.2026)
+
+- `PUT /api/stacks/{id}?endpointId=…` antwortet sofort mit 200, das Deploy läuft im Hintergrund. Das Ergebnis steht in
+  `DeploymentStatus` des Stacks (beobachtet: 3 = läuft, 4 = fehlgeschlagen mit `Message`, danach `Status` 1 = aktiv).
+  Schlägt es fehl, behält Portainer die alte Stack-Datei – Container können trotzdem schon neu angelegt sein („created“).
+  `installation.py` wertet `DeploymentStatus` bisher nicht aus; bei der nächsten Änderung am Update-Ablauf prüfen, ob ein
+  fehlgeschlagenes Deploy sofort erkannt wird.
+- Docker auf der Synology legt fehlende Bind-Mount-Ordner nicht selbst an („Bind mount failed: '…' does not exist“).
+  Neue Ordner vorher anlegen, z. B. mit einem kurzen Hilfscontainer (`mkdir -p`) auf den Elternordner.
+- Docker-`exec` mit Ausgabe hing über den Portainer-Proxy; ging: `exec` mit `Detach: true`, Ausgabe in eine Datei, dann
+  über `GET …/containers/{id}/archive?path=…` als tar lesen. Container-Logs ohne TTY haben je Block 8 Byte Kopf.
