@@ -28,6 +28,7 @@ zum Suchen mit `grep`. Kommt eine Funktion dazu oder zieht sie um, Überblick un
 | Release-Notes für die Karte (Websocket) | `__init__.py` | `_ws_notizen_neu`, `_ws_notizen_installiert` |
 | Einrichtung, App anpassen, DSM-Zugang | `config_flow.py` | `async_step_app`, `async_step_dsm` |
 | Karte: Läuft alles? | Karte | `_laeuftSetzen`, `_regelKnopf` |
+| Startzeit, Uhr und Restzeit eines Updates | `installation.py`, Karte | `_frist_setzen`, `PortainerUpdatesLaufzeit`, `dauerText` |
 | Karte: App-Bereich, Fortschritt, Rückfrage | Karte | `_bereichAktualisieren`, `_laufAktualisieren`, `_frageAufbau` |
 
 Zugriffsschlüssel nie in Antworten, Fehlertexte oder ins Log. Änderungen an `installation.py` immer mit den Tests prüfen – der Ablauf stoppt und startet echte Stacks.
@@ -70,6 +71,19 @@ Tests: `python -m pytest -q tests`.
   erledigt): Die Zentrale hakt Aufgaben in peBs Familienaufgaben ab und legt Claude-Fragen ab. Nach einem Neustart
   zählt erst die nächste wartende Version. Erklärung in der Hilfe zum Update-Ablauf. Test:
   `test_verbund_meldet_installierte_version`.
+
+## Startzeit und Uhr beim Update (ab 1.17.0)
+
+- Wunsch des Nutzers (25.12.2026): oben sehen, seit wann ein Update läuft und ob es über das 15-Minuten-Limit kommt.
+- Das Limit gilt nur für den Schritt „warten“ (Warten, bis alles läuft), nicht ab dem Start des Updates: 15 Minuten,
+  Portainer selbst 10 (`start_zeit_s`). `_frist_setzen` schreibt `lauf["frist"]` = `{seit, bis, minuten}`, sonst ist es
+  `None`. Vor `_setzen("warten", "laeuft")` aufrufen, damit die Karte die Frist gleich mitbekommt. Abgebrochen wird nach
+  der Uhr (`bis`), nicht nach der Zahl der Versuche.
+- Karte: Element `portainer-updates-laufzeit` (`PortainerUpdatesLaufzeit`) zählt selbst jede Sekunde, solange
+  `lauf.ende` fehlt. Kurz als Abzeichen in der Überschrift der App (nur während eines Updates), ausführlich mit Attribut
+  `lang-form` über dem Balken; nach dem Ende dort Startzeit und Dauer. Restzeit aus `lauf.frist`, bei einer Rückfrage
+  aus `lauf.frage.bis`; ab 3 Minuten orange, abgelaufen rot.
+- Erklärung in `_hilfeUpdate`. Test: `test_frist_beim_warten_gilt_nach_der_uhr`.
 
 ## Dubletten (Regel für alle peBs-Integrationen, festgelegt am 27.12.2026)
 
