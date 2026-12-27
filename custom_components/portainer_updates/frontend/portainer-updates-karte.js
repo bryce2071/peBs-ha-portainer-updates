@@ -42,7 +42,7 @@
   const STATUS_TAG = "portainer-updates-status"; // Abzeichen in den App-Überschriften
   const LAUFZEIT_TAG = "portainer-updates-laufzeit"; // Startzeit und mitlaufende Uhr eines Updates
   const EINGEBAUTES_ABZEICHEN = "hui-entity-heading-badge"; // kommt mit der Überschriften-Karte von Home Assistant
-  const VERSION = "1.18.0";
+  const VERSION = "1.19.0";
   const HERKUNFT = "peBs Portainer-Updates";
   if (customElements.get(TAG)) return;
 
@@ -139,12 +139,15 @@
     return ids;
   }
 
-  // Für den Tab-Titel: wie viele Apps laufen nicht – „!“, wenn Portainer nicht antwortet
+  // Für den Tab-Titel: wie viele Apps laufen nicht – „!“, wenn Portainer nicht antwortet (nicht während seines
+  // eigenen Updates); Apps mit laufendem Update zählt die Integration schon nicht mit
   function nichtGestartet(hass) {
     const { sensor } = zustandIds(hass);
     const st = sensor && hass.states[sensor];
     if (!st || !st.attributes || st.state === "unavailable") return { anzahl: 0, weg: false };
-    if (st.attributes.portainer_erreichbar === false) return { anzahl: 1, weg: true };
+    if (st.attributes.portainer_erreichbar === false) {
+      return st.attributes.portainer_update ? { anzahl: 0, weg: false } : { anzahl: 1, weg: true };
+    }
     const n = Number(st.state);
     return { anzahl: Number.isFinite(n) && n > 0 ? n : 0, weg: false };
   }
@@ -2483,6 +2486,7 @@
         "<b>Neustart-Regel:</b> Je Container liest die Integration einmal nach, ob Docker ihn nach einem Neustart der NAS (auch nach einem Stromausfall) von selbst startet. Das tut Docker nur bei <code>always</code> oder <code>unless-stopped</code> – nicht bei <code>on-failure</code> (greift nur nach einem Absturz) und nicht ohne Regel. Solche Apps stehen oben als Warnung – mit den betroffenen Containern.",
         "<b>Umstellen</b> (je App) bzw. <b>Alle umstellen</b> in dieser Warnung oder im Bereich der App: Nach einer Rückfrage trägt die Integration bei Stacks in der Stack-Datei bei jedem Dienst <code>restart: unless-stopped</code> ein und stellt den Stack neu bereit wie „Update the stack“ (ohne Images neu zu laden) – die App startet dabei einmal kurz neu, mehrere Apps nacheinander. Portainer erledigt das Neu-Anlegen teils erst im Hintergrund – die Integration wartet bis zu 8 Minuten, bis die Container ersetzt sind („… von … Containern ersetzt“). Einzelne Container stellt sie direkt um, die laufen weiter. Danach prüft sie, ob alles läuft und Docker die neue Regel meldet – meldet Docker noch die alte (z. B. weil Docker Compose einen Container behalten hat), stellt sie die Regel direkt am Container um. Das Ergebnis steht oben wie beim Starten. Nicht während eines Updates. Stacks aus einem Git-Repository, mit <code>deploy: restart_policy</code> oder mit unklarem Aufbau stellt sie nicht um – dann steht dort, warum (die Datei bleibt dann unverändert).",
         "<b>Kurze Aussetzer:</b> Antwortet Portainer einmal nicht (die NAS ist manchmal stark ausgelastet), meldet die Karte das erst, wenn es auch bei der nächsten Prüfung so ist.",
+        "<b>Während eines Updates (neu in 1.19):</b> Für ein Update ist die App absichtlich gestoppt – sie zählt dann nicht als „nicht gestartet“, im Tab-Titel erscheint keine rote Zahl. Oben steht stattdessen „Update läuft · … wird gerade aktualisiert“. Selbst starten wartet, bis das Update vorbei ist; läuft die App danach nicht, beginnen die 15 Minuten erst dann. Ebenso bei Portainer selbst: Während seines Updates heißt es „Portainer wird aktualisiert“ statt „Portainer antwortet nicht“, ohne „!“ im Tab-Titel und ohne Start über die DSM.",
         "<b>Bewusst gestoppt lassen:</b> Optionen der Integration → „App anpassen“ → „Darf gestoppt sein“ – die App zählt dann nicht mit und wird nicht gestartet. Ganz abschalten lässt sich das selbst Starten mit <b>Automatisch starten</b> hier oben.",
         "Für eigene Automationen: am Gerät „peBs Portainer-Updates“ gibt es <b>Portainer erreichbar</b>, <b>Nicht gestartet</b> (Zahl), den Knopf <b>Gestoppte starten</b> und den Schalter <b>Automatisch starten</b>; nach jedem Start kommt das Ereignis <code>portainer_updates_gestartet</code>. Die Dienste heißen <code>portainer_updates.starten</code> und <code>portainer_updates.neustart_regel</code>.",
       ]);
@@ -2719,6 +2723,8 @@
         a.portainer_status,
         a.portainer,
         a.nicht_laufend,
+        a.im_update,
+        a.portainer_update,
         a.ausgenommen,
         a.ohne_neustart,
         a.anzahl_apps,
@@ -2751,7 +2757,7 @@
         teile.push(liste);
       }
       const knoepfe = el("div", { class: "knoepfe" });
-      if (weg && (a.portainer || {}).dsm_bereit) knoepfe.append(this._startKnopf("portainer", "Portainer starten"));
+      if (weg && !a.portainer_update && (a.portainer || {}).dsm_bereit) knoepfe.append(this._startKnopf("portainer", "Portainer starten"));
       if (nicht.filter((e) => e.startbar).length > 1) knoepfe.append(this._startKnopf("alle", "Alle starten"));
       if (knoepfe.children.length) teile.push(knoepfe);
       if (this._startFehler) teile.push(el("div", { class: "fehlertext", text: this._startFehler }));
@@ -2956,6 +2962,11 @@
       const zeile = el("div", { class: "laeuft-zeile" });
       const p = a.portainer || {};
       const max = a.versuche_hoechstens || 3;
+      if (a.portainer_erreichbar === false && a.portainer_update) {
+        // eigenes Update: Portainer startet dafür neu – kein Ausfall, nichts zu tun
+        zeile.append(el("span", { class: "flaeche update", text: "Portainer wird aktualisiert" }), " · solange antwortet er nicht – danach geht es hier von selbst weiter");
+        return zeile;
+      }
       if (a.portainer_erreichbar === false) {
         const rest = [];
         if (p.seit) rest.push(`seit ${wann(p.seit)}`);
@@ -2971,10 +2982,22 @@
         return zeile;
       }
       const nicht = (a.nicht_laufend || []).length;
+      const imUpdate = a.im_update || [];
       const alle = a.anzahl_apps || 0;
+      const laufen = Number.isFinite(a.laufen) ? a.laufen : alle - nicht - imUpdate.length;
+      // für ein Update gestoppt: zählt nicht als „nicht gestartet“, steht nur zur Info dabei
+      const update = imUpdate.length
+        ? `${namenListe(imUpdate.map((e) => e.name))} ${imUpdate.length === 1 ? "wird" : "werden"} gerade aktualisiert · `
+        : "";
+      let flaeche;
+      if (nicht) flaeche = el("span", { class: "flaeche gestoppt", text: `${nicht} nicht gestartet` });
+      else if (imUpdate.length) flaeche = el("span", { class: "flaeche update", text: "Update läuft" });
+      else flaeche = el("span", { class: "flaeche aktuell", text: "Alles läuft" });
       zeile.append(
-        el("span", { class: `flaeche ${nicht ? "gestoppt" : "aktuell"}`, text: nicht ? `${nicht} nicht gestartet` : "Alles läuft" }),
-        nicht ? ` · ${alle - nicht} von ${alle} ${alle === 1 ? "App läuft" : "Apps laufen"} · ` : ` · ${alle} ${alle === 1 ? "App" : "Apps"} · `,
+        flaeche,
+        nicht || imUpdate.length
+          ? ` · ${update}${laufen} von ${alle} ${alle === 1 ? "App läuft" : "Apps laufen"} · `
+          : ` · ${alle} ${alle === 1 ? "App" : "Apps"} · `,
         this._schalterKnopf(automatik, a.selbst_starten_minuten, schalterId)
       );
       return zeile;

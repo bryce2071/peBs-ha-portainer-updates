@@ -24,6 +24,7 @@ zum Suchen mit `grep`. Kommt eine Funktion dazu oder zieht sie um, Überblick un
 | Portainer selbst aktualisieren | `installation.py` | `PortainerInstallation`, `_warten_auf_helfer` |
 | Zugriff auf Portainer, DSM, GitHub, Docker Hub | `api.py` | `PortainerApi`, `DsmApi`, `GitHubApi`, `DockerHubApi` |
 | Läuft alles? – prüfen und starten | `zustand.py` | `ZustandKern`, `_selbst_starten`, `async_starten` |
+| Apps im Update nicht als „nicht gestartet“ zählen | `zustand.py`, `sensor.py`, Karte | `_im_update`, `kern_geaendert`, `im_update`, `_laeuftZeile` |
 | Entitäten | `update.py`, `sensor.py`, `binary_sensor.py`, `button.py`, `switch.py` | `AppUpdate`, `NichtGestartet`, `PortainerErreichbar`, `GestoppteStarten`, `AutomatischStarten` |
 | Release-Notes für die Karte (Websocket) | `__init__.py` | `_ws_notizen_neu`, `_ws_notizen_installiert` |
 | Einrichtung, App anpassen, DSM-Zugang | `config_flow.py` | `async_step_app`, `async_step_dsm` |
@@ -90,6 +91,22 @@ Tests: `python -m pytest -q tests`.
   `lang-form` über dem Balken; nach dem Ende dort Startzeit und Dauer. Restzeit aus `lauf.frist`, bei einer Rückfrage
   aus `lauf.frage.bis`; ab 3 Minuten orange, abgelaufen rot.
 - Erklärung in `_hilfeUpdate`. Test: `test_frist_beim_warten_gilt_nach_der_uhr`.
+
+## Während eines Updates nicht mitzählen (ab 1.19.0)
+
+- Wunsch des Nutzers (27.12.2026): Während eines Updates ist die App absichtlich gestoppt – keine rote Zahl dafür.
+- `ZustandKern._im_update()` = `kern._laufende_apps()` (Status „laeuft“ oder „wartet“ – auch während einer offenen
+  Rückfrage). Solche Apps bekommen `update_laeuft: True`, zählen nicht in `nicht_gestartet` und stehen im Sensor unter
+  `im_update` statt `nicht_laufend`. `_ausfaelle_nachfuehren` löscht ihren Ausfall – endet das Update und die App läuft
+  nicht, beginnt die Ausfallzeit (15 Minuten) erst dann. Selbst starten ruht während jedes Updates ohnehin
+  (`installation_laeuft`).
+- Gleich neu zählen: `kern_geaendert` hängt als Listener am `PortainerUpdatesKern` (in `__init__.py`) und
+  veröffentlicht, sobald sich die Menge der Apps im Update ändert (`_update_stand`, gesetzt in `_daten`).
+- Portainer selbst (`kern._portainer_aktualisiert_sich`): „antwortet nicht“ gilt nicht als Ausfall (`_portainer_weg`
+  bleibt leer, auch `_erster_fehlschlag`), Datenfeld bzw. Attribut `portainer_update`; die Karte zeigt „Portainer wird
+  aktualisiert“, kein „!“ im Tab-Titel (`nichtGestartet`), kein Knopf „Portainer starten“.
+- Hilfe: Punkt „Während eines Updates (neu in 1.19)“ in `_hilfeLaeuft`. Tests: `test_app_im_update_zaehlt_nicht`,
+  `test_update_beginnt_gleich_neu_gezaehlt`, `test_portainer_update_ist_kein_ausfall`.
 
 ## Dubletten (Regel für alle peBs-Integrationen, festgelegt am 27.12.2026)
 

@@ -276,6 +276,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: PortainerUpdatesConfigEn
     kern.zustand = zustand
     # auch ohne Entitäten weiter prüfen (sonst stünde das selbst Starten, wenn alle Entitäten deaktiviert sind)
     entry.async_on_unload(zustand.async_add_listener(lambda: None))
+    # beginnt oder endet ein Update, gleich neu zählen (die App ist dafür absichtlich gestoppt)
+    entry.async_on_unload(kern.async_add_listener(zustand.kern_geaendert))
     entry.async_on_unload(zustand.async_beenden)
     await _frontend_anmelden(hass)
     entry.async_on_unload(lambda: _frontend_abmelden(hass))

@@ -21,7 +21,17 @@ from .zustand import ZustandEntitaet, ZustandKern
 # groß und nur für die Karte – nicht in der Datenbank speichern. Bewusst ohne Prüfzeit: die Attribute ändern sich nur,
 # wenn sich etwas tut – sonst schriebe die Datenbank jede Minute einen neuen Zustand.
 _NICHT_SPEICHERN = frozenset(
-    {"nicht_laufend", "ausgenommen", "ohne_neustart", "start_laeuft", "letzter_start", "portainer", "schalter", "knopf"}
+    {
+        "nicht_laufend",
+        "im_update",
+        "ausgenommen",
+        "ohne_neustart",
+        "start_laeuft",
+        "letzter_start",
+        "portainer",
+        "schalter",
+        "knopf",
+    }
 )
 
 
@@ -65,7 +75,7 @@ class NichtGestartet(ZustandEntitaet, SensorEntity):
     def icon(self) -> str:
         daten = self.coordinator.data or {}
         if not daten.get("erreichbar", True):
-            return "mdi:lan-disconnect"
+            return "mdi:update" if daten.get("portainer_update") else "mdi:lan-disconnect"
         return "mdi:check-circle-outline" if daten.get("nicht_gestartet") == 0 else "mdi:alert-circle-outline"
 
     def _geschwister(self, plattform: str, schluessel: str) -> str | None:
@@ -84,7 +94,13 @@ class NichtGestartet(ZustandEntitaet, SensorEntity):
         url = z.portainer.url
         ueberwacht = [e for e in einheiten if e.get("ueberwacht")]
         nicht = sorted(
-            (e for e in ueberwacht if e["zustand"] != "laeuft"), key=lambda e: str(e.get("name")).lower()
+            (e for e in ueberwacht if e["zustand"] != "laeuft" and not e.get("update_laeuft")),
+            key=lambda e: str(e.get("name")).lower(),
+        )
+        # gerade für ein Update gestoppt – zählt nicht als „nicht gestartet“
+        im_update = sorted(
+            (e for e in ueberwacht if e["zustand"] != "laeuft" and e.get("update_laeuft")),
+            key=lambda e: str(e.get("name")).lower(),
         )
         ausgenommen = sorted(
             (e for e in einheiten if not e.get("ueberwacht") and e["zustand"] != "laeuft"),
@@ -96,9 +112,11 @@ class NichtGestartet(ZustandEntitaet, SensorEntity):
             "portainer_status": daten.get("status"),
             "portainer_fehler": daten.get("fehler"),
             "portainer": z.portainer_info(),
+            "portainer_update": bool(daten.get("portainer_update")),
             "anzahl_apps": len(ueberwacht),
             "laufen": sum(1 for e in ueberwacht if e["zustand"] == "laeuft"),
             "nicht_laufend": [_einheit_kurz(e, url) for e in nicht],
+            "im_update": [{"id": e["id"], "name": e["name"]} for e in im_update],
             "ausgenommen": [
                 {"id": e["id"], "name": e["name"], "zustand": e["zustand"], "grund": e.get("grund")} for e in ausgenommen
             ],

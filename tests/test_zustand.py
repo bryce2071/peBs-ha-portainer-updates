@@ -326,6 +326,97 @@ async def test_nicht_waehrend_update_und_ohne_automatik() -> None:
     assert not gestartet and z3.minuten == 0
 
 
+async def test_app_im_update_zaehlt_nicht() -> None:
+    # für ein Update absichtlich gestoppt: keine rote Zahl, keine Ausfallzeit – die beginnt erst nach dem Update
+    nas = nas_mit_ids()
+    gestartet = starten_erlauben(nas)
+    hass, eintrag, kern, z, _ = zustand_bauen(nas)
+    eintrag.runtime_data = kern
+    await z.async_refresh()
+    neu: list[Any] = []
+    await sensor.async_setup_entry(hass, eintrag, neu.extend)
+    s = neu[0]
+    s.hass = hass
+    laufen_vorher = s.extra_state_attributes["laufen"]
+
+    kern.laeufe["2_mealie"] = {"status": "laeuft", "aktion": "update"}
+    beenden(nas, "mealie")
+    UHR.vor(minutes=1)
+    await z.async_refresh()
+    e = z.data["einheiten"]["2_mealie"]
+    assert e["zustand"] == "beendet" and e["update_laeuft"] is True
+    assert e["seit"] is None and e["naechster_versuch"] is None and e["selbst"] is False
+    assert z.data["nicht_gestartet"] == 0 and "2_mealie" not in z._ausfall
+    attribute = s.extra_state_attributes
+    assert s.native_value == 0 and attribute["nicht_laufend"] == []
+    assert attribute["im_update"] == [{"id": "2_mealie", "name": "Mealie"}]
+    assert attribute["laufen"] == laufen_vorher - 1
+    UHR.vor(minutes=20)  # auch ein langes Update startet nichts
+    await z.async_refresh()
+    assert not gestartet and z.data["nicht_gestartet"] == 0
+
+    # Update vorbei, die App läuft nicht: zählt sofort (ohne neue Abfrage), die Ausfallzeit beginnt jetzt
+    del kern.laeufe["2_mealie"]
+    z.kern_geaendert()
+    assert z.data["nicht_gestartet"] == 1 and s.extra_state_attributes["im_update"] == []
+    UHR.vor(minutes=1)
+    ende = UHR.jetzt
+    await z.async_refresh()
+    assert z.data["einheiten"]["2_mealie"]["seit"] == ende.isoformat()
+    UHR.vor(minutes=14)
+    await z.async_refresh()
+    assert not gestartet and not z.start_aktiv
+    UHR.vor(minutes=1)
+    await z.async_refresh()
+    assert z.start_aktiv
+    await z._aufgabe
+    assert gestartet == ["id-mealie"]
+
+
+async def test_update_beginnt_gleich_neu_gezaehlt() -> None:
+    nas = nas_mit_ids()
+    beenden(nas, "mealie")
+    _, _, kern, z, _ = zustand_bauen(nas)
+    await z.async_refresh()
+    assert z.data["nicht_gestartet"] == 1
+    kern.laeufe["2_mealie"] = {"status": "wartet", "aktion": "update"}  # Rückfrage offen, App gestoppt
+    z.kern_geaendert()
+    assert z.data["nicht_gestartet"] == 0 and z.data["einheiten"]["2_mealie"]["update_laeuft"] is True
+    stand = z.data
+    z.kern_geaendert()  # nichts geändert: nicht neu veröffentlichen
+    assert z.data is stand
+
+
+async def test_portainer_update_ist_kein_ausfall() -> None:
+    nas = nas_mit_ids()
+    anfragen = dsm_container_manager(nas)
+    hass, eintrag, kern, z, _ = zustand_bauen(nas, dsm=True)
+    eintrag.runtime_data = kern
+    await z.async_refresh()
+    kern.laeufe["2_portainer"] = {"status": "laeuft", "aktion": "portainer"}
+    nas.sitzung.antworten["/api/endpoints"] = ClientConnectionError("weg")
+    for _ in range(3):
+        UHR.vor(minutes=1)
+        await z.async_refresh()
+    assert z.data["erreichbar"] is False and z.data["portainer_update"] is True
+    assert z.portainer_info()["seit"] is None
+    neu: list[Any] = []
+    await sensor.async_setup_entry(hass, eintrag, neu.extend)
+    neu[0].hass = hass
+    assert neu[0].extra_state_attributes["portainer_update"] is True and neu[0].icon == "mdi:update"
+    UHR.vor(minutes=20)
+    await z.async_refresh()
+    assert not anfragen and not z.start_aktiv  # kein Start über die DSM
+
+    # Update vorbei, Portainer antwortet weiter nicht: erst jetzt beginnt die Ausfallzeit
+    del kern.laeufe["2_portainer"]
+    UHR.vor(minutes=1)
+    weg = UHR.jetzt
+    await z.async_refresh()
+    assert z.data["portainer_update"] is False and z.portainer_info()["seit"] == weg.isoformat()
+    assert z.portainer_info()["naechster_versuch"] == (weg + timedelta(minutes=15)).isoformat()
+
+
 async def test_gestoppter_stack_nur_von_hand() -> None:
     nas = nas_mit_ids()
     nas.stacks.append({"Id": 9, "Name": "freshrss", "EndpointId": 2, "Status": 2})

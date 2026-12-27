@@ -19,6 +19,9 @@
 - Neustart-Regel: je Container einmal nachgeschlagen (docker inspect, neu nur bei neuer Container-ID). Ohne „always“
   oder „unless-stopped“ startet Docker den Container nach einem Neustart der NAS nicht von selbst – das steht als
   Warnung in der Karte.
+- Während eines Updates ist eine App absichtlich gestoppt: Sie zählt dann nicht als „nicht gestartet“, die Ausfallzeit
+  fürs automatische Starten beginnt erst, wenn das Update vorbei ist und sie trotzdem nicht läuft. Ebenso Portainer
+  selbst: Während seines Updates gilt „antwortet nicht“ nicht als Ausfall.
 - Neustart-Regel umstellen (Dienst ``portainer_updates.neustart_regel``, Knopf in der Warnung): bei Stacks in der
   Stack-Datei bei jedem Dienst ``restart: unless-stopped`` eintragen und den Stack neu bereitstellen (wie „Update the
   stack“ – die App startet dabei kurz neu, Images werden nicht neu geladen); bei einzelnen Containern die Regel direkt
@@ -111,6 +114,7 @@ class ZustandKern(DataUpdateCoordinator[dict[str, Any]]):
         self._dsm_gesperrt: dict[str, Any] | None = None  # {"text", "zugang"} nach abgelehnter Anmeldung
         self._fehlschlaege = 0  # Abfragen in Folge, auf die Portainer nicht geantwortet hat
         self._erster_fehlschlag: datetime | None = None
+        self._update_stand: tuple[frozenset[str], bool] = (frozenset(), False)  # zuletzt gesehene Updates
         self._regeln: dict[str, str] = {}  # Container-ID → Neustart-Regel (always, unless-stopped, on-failure, no)
         self.schlafen = asyncio.sleep  # in Tests austauschbar
         self.start_pruefen_s: float = START_PRUEFEN_S
@@ -271,6 +275,12 @@ class ZustandKern(DataUpdateCoordinator[dict[str, Any]]):
                 _LOGGER.debug("Portainer hat einmal nicht geantwortet: %s", fehler)
                 return
             self._status, self._fehler = status, fehler
+            if self.kern._portainer_aktualisiert_sich:
+                # Portainer startet für sein eigenes Update neu – kein Ausfall; die Uhr dafür läuft erst danach
+                self._portainer_weg = None
+                self._erster_fehlschlag = None
+                _LOGGER.debug("Portainer antwortet während seines Updates nicht: %s", fehler)
+                return
             if self._portainer_weg is None:
                 self._portainer_weg = {"seit": self._erster_fehlschlag or jetzt, "versuche": 0, "letzter_versuch": None}
                 _LOGGER.warning("Portainer antwortet nicht: %s", fehler)
@@ -294,7 +304,12 @@ class ZustandKern(DataUpdateCoordinator[dict[str, Any]]):
         """Seit wann läuft eine App nicht? Versuche zählen je Ausfall – vorbei ist er erst, wenn die App so lange
         wieder lief wie die Ausfallzeit (mindestens 10 Minuten), sonst startete eine flatternde App endlos neu."""
         stabil = timedelta(minutes=max(10, self.minuten))
+        im_update = self._im_update()
         for app_id, e in self._einheiten.items():
+            if app_id in im_update:
+                # absichtlich gestoppt – endet das Update und die App läuft nicht, beginnt der Ausfall erst dann
+                self._ausfall.pop(app_id, None)
+                continue
             a = self._ausfall.get(app_id)
             if e["zustand"] != "laeuft" and e["ueberwacht"]:
                 if a is None:
@@ -325,14 +340,29 @@ class ZustandKern(DataUpdateCoordinator[dict[str, Any]]):
             zeit = max(zeit, a["letzter_versuch"] + grenze)
         return zeit
 
+    def _im_update(self) -> set[str]:
+        """Apps, für die gerade ein Update läuft (oder auf eine Antwort wartet) – dafür absichtlich gestoppt."""
+        return set(self.kern._laufende_apps())
+
+    def kern_geaendert(self) -> None:
+        """Ein Update beginnt oder endet: gleich neu zählen, nicht erst bei der nächsten Prüfung."""
+        stand = (frozenset(self._im_update()), bool(self.kern._portainer_aktualisiert_sich))
+        if stand != self._update_stand and self.data is not None:
+            self._veroeffentlichen()
+
     def _daten(self, jetzt: datetime | None = None) -> dict[str, Any]:
         jetzt = jetzt or dt_util.utcnow()
         einheiten: dict[str, dict[str, Any]] = {}
+        im_update = self._im_update()
+        portainer_update = bool(self.kern._portainer_aktualisiert_sich)
+        self._update_stand = (frozenset(im_update), portainer_update)  # damit gezählt – siehe kern_geaendert
         for app_id, e in self._einheiten.items():
             a = self._ausfall.get(app_id)
-            laeuft_nicht = e["zustand"] != "laeuft"
+            update_laeuft = app_id in im_update
+            laeuft_nicht = e["zustand"] != "laeuft" and not update_laeuft
             einheiten[app_id] = {
                 **e,
+                "update_laeuft": update_laeuft,
                 "seit": _iso(a["seit"]) if a and laeuft_nicht else None,
                 "versuche": a["versuche"] if a else 0,
                 "naechster_versuch": _iso(self._naechster_versuch(e, a)) if laeuft_nicht else None,
@@ -341,12 +371,15 @@ class ZustandKern(DataUpdateCoordinator[dict[str, Any]]):
                 ),
                 "selbst": laeuft_nicht and self._selbst_startbar(e),
             }
-        nicht = [e for e in einheiten.values() if e["ueberwacht"] and e["zustand"] != "laeuft"]
+        nicht = [
+            e for e in einheiten.values() if e["ueberwacht"] and e["zustand"] != "laeuft" and not e["update_laeuft"]
+        ]
         return {
             "status": self._status,
             "erreichbar": self._status != "weg",
             "fehler": self._fehler,
             "einheiten": einheiten,
+            "portainer_update": portainer_update,
             "nicht_gestartet": len(nicht) if self._status == "ok" else None,
             "geprueft": jetzt.isoformat(),
             "stand": _iso(self._stand),
