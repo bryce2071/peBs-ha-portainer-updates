@@ -25,6 +25,8 @@ zum Suchen mit `grep`. Kommt eine Funktion dazu oder zieht sie um, Überblick un
 | Zugriff auf Portainer, DSM, GitHub, Docker Hub | `api.py` | `PortainerApi`, `DsmApi`, `GitHubApi`, `DockerHubApi` |
 | Läuft alles? – prüfen und starten | `zustand.py` | `ZustandKern`, `_selbst_starten`, `async_starten` |
 | Apps im Update nicht als „nicht gestartet“ zählen | `zustand.py`, `sensor.py`, Karte | `_im_update`, `kern_geaendert`, `im_update`, `_laeuftZeile` |
+| Läuft alles? – Bewertung der Container | `logik.py` | `einheiten_bilden`, `einheit_bewerten`, `ohne_neustart`, `start_meldung` |
+| Neustart-Regel umstellen (Stack-Datei, docker update) | `zustand.py`, `logik.py`, `api.py`, Karte | `async_neustart_regel`, `neustart_regel_setzen`, `_warten_auf_neu`, `container_regel_setzen`, `_regelKnopf` |
 | Entitäten | `update.py`, `sensor.py`, `binary_sensor.py`, `button.py`, `switch.py` | `AppUpdate`, `NichtGestartet`, `PortainerErreichbar`, `GestoppteStarten`, `AutomatischStarten` |
 | Release-Notes für die Karte (Websocket) | `__init__.py` | `_ws_notizen_neu`, `_ws_notizen_installiert` |
 | Einrichtung, App anpassen, DSM-Zugang | `config_flow.py` | `async_step_app`, `async_step_dsm` |
@@ -46,6 +48,7 @@ Tests: `python -m pytest -q tests`.
   - `custom_components/portainer_updates/frontend/portainer-updates-karte.js` (`VERSION`)
 - Nach dem Push auf `main` legt die Action „Release“ (`.github/workflows/release.yml`) Tag und GitHub-Release mit dieser Nummer an (ohne „v“, z. B. `1.4.0`). Die Commit-Texte seit dem letzten Release werden zu den Release-Notes, die Home Assistant im Update-Dialog zeigt – deshalb als Betreff „x.y.z: Was ist neu“ und darunter kurz auf Deutsch, was sich ändert.
 - Ohne neue Nummer gibt es kein Release, und der Marketplace in Home Assistant bietet kein Update an; die Action schlägt dann fehl. Tags und Releases nicht von Hand anlegen oder verschieben.
+- Schlägt in „Prüfen“ nur die Marketplace-Prüfung fehl („invalid 'hacs.json'“), ohne dass `hacs.json` geändert wurde: den Job erneut ausführen (`gh run rerun <id> --failed`) – am 28.12.2026 war das ein Aussetzer.
 - In Home Assistant installieren: warten, bis GitHub das Release in der Liste zeigt (`gh api repos/bryce2071/peBs-portainer-updates/releases --jq '.[0].tag_name'` ergibt `x.y.z`; das dauert manchmal einige Minuten, vorher sieht es der Marketplace nicht), dann im Marketplace `update_information` und `download` für dieses Repo, danach Home Assistant neu starten.
 
 ## Erklärungen in der Karte
@@ -120,6 +123,57 @@ Tests: `python -m pytest -q tests`.
   `lang-form` über dem Balken; nach dem Ende dort Startzeit und Dauer. Restzeit aus `lauf.frist`, bei einer Rückfrage
   aus `lauf.frage.bis`; ab 3 Minuten orange, abgelaufen rot.
 - Erklärung in `_hilfeUpdate`. Test: `test_frist_beim_warten_gilt_nach_der_uhr`.
+
+## Läuft alles? – prüfen und starten (ab 1.11.0)
+
+- Wunsch des Nutzers (12.12.2026): prüfen, ob Portainer und alle Stacks/Container laufen; ein Start-Knopf; selbst
+  starten nach 10–15 Minuten Ausfall; oben im Tab der Erfolg und die Zahl der nicht gestarteten. Anlass: Nach einem
+  Neustart der NAS blieben Container mit der Neustart-Regel `on-failure` aus (siehe „Neustart-Regel umstellen“).
+- Eigener Coordinator `ZustandKern` (Takt `ZUSTAND_TAKT_S` = 60 s, getrennt vom Versions-Abgleich): `/api/endpoints`
+  mit `excludeSnapshots=true` (leicht), `/api/stacks`, Container je Umgebung. Einheiten wie die Apps aus `apps_bilden`
+  (`logik.einheiten_bilden`), dazu in Portainer gestoppte Stacks (Status 2). `einheit_bewerten`: `laeuft`, `beendet`,
+  `teilweise`, `gestoppt`, `startet_neu`; sauber beendete einmalige Aufgaben (nicht Haupt-Container, nicht Datenbank
+  oder Helfer, die App läuft) zählen nicht; Hilfs-Container (`HILFS_LABELS`) nie.
+- Starten (`async_starten`, Dienst `starten`, Knopf „Gestoppte starten“): Datenbank, Redis & Co. zuerst, die App
+  zuletzt; gestoppte Stacks über `/api/stacks/{id}/start`; danach bis `START_PRUEFEN_S` (90 s) prüfen, frühestens nach
+  `START_MINDESTENS_S` (15 s) gilt es als gelaufen. Ergebnis `letzter_start` im Store (`portainer_updates.zustand`),
+  `START_ANZEIGEN_H` (24 h) oben in der Karte, mit ✕ wegzuklicken; Ereignis `EREIGNIS_GESTARTET`.
+- Selbst starten (`_selbst_starten`): nach `selbst_starten_minuten` (Standard 15, 0 = nie), höchstens
+  `SELBST_STARTEN_VERSUCHE` (3) je Ausfall; vorbei ist ein Ausfall erst, wenn die App max(10, Minuten) lief. Nicht bei
+  in Portainer gestoppten Stacks, nicht während eines Updates oder Starts, nicht mit Schalter „Automatisch starten“ aus
+  (Store) und nicht bei „Darf gestoppt sein“ (`APP_GESTOPPT_OK`, Optionen je App).
+- Portainer antwortet nicht: erst nach `WEG_NACH_FEHLSCHLAEGEN` (2) Fehlschlägen in Folge. Mit DSM-Zugang startet
+  `_portainer_starten` den Portainer-Container über den Container Manager (`DsmApi.docker_starten`). Lehnt die DSM die
+  Anmeldung ab, `_dsm_gesperrt` – kein neuer Versuch von selbst (die DSM sperrt nach 5 Fehlversuchen aus), erst nach
+  neuer Anmeldung in den Optionen oder per Knopf.
+- Last klein halten: Neustart-Regel je Container-ID nur einmal per inspect (höchstens `NEUSTART_REGEL_JE_ABFRAGE` = 20 je
+  Prüfung); Listen-Attribute des Sensors stehen in `_unrecorded_attributes` (kein Recorder-Rauschen im Minutentakt).
+- Gerät „peBs Portainer-Updates“ (`identifiers` `(DOMAIN, "zustand")`, bleibt beim Aufräumen): Portainer erreichbar,
+  Nicht gestartet (Zahl, Attribute für die Karte), Gestoppte starten, Automatisch starten. Karte: Block oben
+  (`_laeuftSetzen`), rote Zahl im Tab-Titel (`nichtGestartet`, ausschaltbar mit `gestoppte_im_tab: false`).
+- Tests: `tests/test_zustand.py`.
+
+## Neustart-Regel umstellen (ab 1.13.0)
+
+- Warnung oben, wenn ein Container weder `always` noch `unless-stopped` hat (`logik.ohne_neustart`; einmalige Aufgaben
+  ausgenommen). „Umstellen“ je App bzw. „Alle umstellen“ mit Rückfrage (`_regelKnopf`, `_regelRueckfrage`), Dienst
+  `neustart_regel` (entity_id/app_id/warten). Beim Nutzer am 12.12.2026 für drei Stacks gemacht.
+- Stacks (`_regel_stack`): `logik.neustart_regel_setzen` ändert die Stack-Datei Zeile für Zeile (Kommentare,
+  Reihenfolge und Zeilenenden bleiben): vorhandenes `restart:` ersetzen, fehlendes direkt unter dem Dienstnamen
+  ergänzen, `always`/`unless-stopped` lassen. Gegenprüfung mit PyYAML: außer `restart` darf sich nichts ändern. Bricht
+  ab (Datei bleibt unverändert) bei Tabs, Kurzschreibweise, Anker am Dienst, Wert in der nächsten Zeile und bei
+  `deploy: restart_policy` – das geht in Docker Compose vor (`condition: any` = `always` passt). Git-Stacks und Stacks,
+  die Portainer nicht verwaltet (`regel_umstellbar`), nicht.
+- Bereitstellen wie „Update the stack“: dieselbe `Env`, `pullImage: false`, `prune: false`. Portainer 2.45 legt die
+  Container im Hintergrund neu an → `_warten_auf_neu` wartet bis `REGEL_NEU_ANLEGEN_S` (8 Minuten), bis die Container mit
+  der alten Regel ersetzt sind, dann `_regel_pruefen` (bis 90 s). Meldet Docker noch die alte Regel (Compose hat den
+  Container behalten, oder die Datei legt es woanders fest), `_regel_direkt` = `docker update` am Container
+  (`PortainerApi.container_regel_setzen`; 404 = gerade ersetzt, kein Fehler). Je App `bericht` (`logik.regel_bericht`:
+  geänderte Dienste, neu angelegte Container), Ergebnis oben wie beim Starten (`aktion: "regel"`, `logik.regel_meldung`),
+  kein Ereignis.
+- Einzelne Container (keine Stacks): gleich `docker update`, sie laufen weiter.
+- Nicht gleichzeitig: während eines Starts oder Umstellens kein Update und umgekehrt (`beschaeftigt`).
+- Tests: `tests/test_neustart_regel.py`.
 
 ## Während eines Updates nicht mitzählen (ab 1.19.0)
 
