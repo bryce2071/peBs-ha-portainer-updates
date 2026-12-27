@@ -73,7 +73,7 @@ def _aufraeumen(hass: HomeAssistant, entry: ConfigEntry, aktiv: set[str]) -> set
     for geraet in dr.async_entries_for_config_entry(registry, entry.entry_id):
         app_ids = {kennung for domain, kennung in geraet.identifiers if domain == DOMAIN and kennung != GERAET_ZUSTAND}
         if app_ids and not app_ids & aktiv:
-            registry.async_update_device(geraet.id, remove_config_entry_id=entry.entry_id)
+            registry.async_remove_device(geraet.id)
             entfernt |= app_ids
     return entfernt
 

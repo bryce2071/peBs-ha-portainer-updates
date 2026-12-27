@@ -240,11 +240,8 @@ class GeraeteRegister:
         self.geraete[geraet.id] = geraet
         return geraet
 
-    def async_update_device(self, geraet_id: str, remove_config_entry_id: str | None = None) -> None:
-        geraet = self.geraete[geraet_id]
-        geraet.config_entries.discard(remove_config_entry_id)
-        if not geraet.config_entries:
-            del self.geraete[geraet_id]
+    def async_remove_device(self, geraet_id: str) -> None:
+        del self.geraete[geraet_id]
 
 
 def async_entries_for_config_entry(register: GeraeteRegister, eintrag_id: str) -> list[Geraet]:

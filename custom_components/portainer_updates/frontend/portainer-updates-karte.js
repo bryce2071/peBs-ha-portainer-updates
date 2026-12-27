@@ -42,7 +42,7 @@
   const STATUS_TAG = "portainer-updates-status"; // Abzeichen in den App-Überschriften
   const LAUFZEIT_TAG = "portainer-updates-laufzeit"; // Startzeit und mitlaufende Uhr eines Updates
   const EINGEBAUTES_ABZEICHEN = "hui-entity-heading-badge"; // kommt mit der Überschriften-Karte von Home Assistant
-  const VERSION = "1.17.0";
+  const VERSION = "1.17.1";
   const HERKUNFT = "peBs Portainer-Updates";
   if (customElements.get(TAG)) return;
 
