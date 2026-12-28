@@ -244,8 +244,11 @@ Tests: `python -m pytest -q tests`.
   bleibt, kein `user:`. Das `-upgrade`-Image macht beim Start `pg_upgrade` nach `$PGDATA/19` und legt den alten Cluster
   nach `$PGDATA/14.bak`; vchord und pgvecto.rs löscht es vorher, Immich baut `clip_index`/`face_index` beim Start neu.
   Danach empfiehlt das Image im Log dasselbe Tag ohne `-upgrade` – gleich danach umgestellt (Image vorab gezogen, nur
-  die Image-Zeile geändert): Neu angelegt wurde nur der Datenbank-Container, der Server lief durch, kein Fehler. Offen
-  bis zur ersten erfolgreichen Immich-Sicherung (01:30): `14.bak`, die Kopie und die alten Images löschen.
+  die Image-Zeile geändert): Neu angelegt wurde nur der Datenbank-Container, der Server lief durch, kein Fehler.
+- Abgeschlossen am 28.12.2026: erst die nächtliche Immich-Sicherung (01:30) geprüft, dann `14.bak`, die Kopie und die
+  beiden alten Images gelöscht (gut 2 GB). Die Sicherungen liegen in `/data/backups` des Servers (NAS:
+  `immich/backups`); der Name nennt die Postgres-Version (`immich-db-backup-<Zeit>-v4.0.1-pg19.0.sql.gz`). Geprüft mit
+  `gzip -t` und „Dumped from database version …“ in der Datei – so auch vor einem künftigen automatischen Umzug.
 - DS220+: `copy_file_range` geht nicht („not supported on this host/filesystem“); das Image (Build vom 18.12.2026)
   wechselt von selbst auf `--copy`. Ältere Builds brachen auf Synology-Geräten ab (Immich-Issue 34227).
 - Vorher prüfen, ob in einer Datenbank noch die Erweiterung `vectors` (pgvecto.rs) installiert ist – dann bricht
