@@ -41,7 +41,7 @@ database/companion requirements. New Portainer stacks appear automatically. Germ
 ## Installation
 
 1. **Einstellungen → Marketplace → ⋮ → Benutzerdefinierte Repositories** und
-   `https://github.com/bryce2071/peBs-portainer-updates` als **Integration** hinzufügen.
+   `https://github.com/bryce2071/peBs-ha-portainer-updates` als **Integration** hinzufügen.
 2. „peBs Portainer-Updates“ installieren und Home Assistant neu starten.
 3. In Portainer den Zugriffsschlüssel anlegen: oben rechts auf deinen Benutzer → **My account** → **Access tokens**
    → **Add access token**, Namen wie „Home Assistant“ vergeben. Portainer zeigt den Schlüssel nur einmal an.

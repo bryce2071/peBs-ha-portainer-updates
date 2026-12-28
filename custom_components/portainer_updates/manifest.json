@@ -4,11 +4,11 @@
   "codeowners": ["@bryce2071"],
   "config_flow": true,
   "dependencies": ["frontend", "http"],
-  "documentation": "https://github.com/bryce2071/peBs-portainer-updates",
+  "documentation": "https://github.com/bryce2071/peBs-ha-portainer-updates",
   "integration_type": "service",
   "iot_class": "local_polling",
-  "issue_tracker": "https://github.com/bryce2071/peBs-portainer-updates/issues",
+  "issue_tracker": "https://github.com/bryce2071/peBs-ha-portainer-updates/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "1.20.1"
+  "version": "1.20.2"
 }
